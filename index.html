@@ -182,6 +182,11 @@
     container-type: size;
   }
   .person:active { transform: scale(.98); }
+  /* Bloķēta poga (15 minūtes pēc izvēles): nav nospiežama, ar slēdzenes zīmi. */
+  .locked { cursor: default; }
+  .locked:active { transform: none; }
+  .mood-btn .lock { font-size: .8em; opacity: .6; }
+  .person .lock { font-size: 2.5vh; font-size: clamp(.8rem, 7cqh, 1.4rem); opacity: .6; }
   .person.chosen { background: #fff6d6; border-color: #f2c230; }
   .person-name {
     max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 800;
@@ -648,10 +653,27 @@
     return MOOD_BY_ID[m.id] || null;
   }
   // Kuras emocijas šobrīd redzamas — lai pamanītu, kad kāda ir beigusies un skats jāpārzīmē.
+  // Pēc saglabātas izvēles tā paša cilvēka pogu 15 minūtes nevar nospiest vēlreiz.
+  // (Atcelta izvēle neskaitās.)
+  var MOOD_LOCK_MS = 15 * 60000;
+  function isLocked(name) {
+    var m = state.mood[name];
+    return !!(m && typeof m === 'object' && m.saved && Date.now() - m.at < MOOD_LOCK_MS);
+  }
+  // Piesaista pogai emociju izvēles logu vai, ja cilvēks vēl ir bloķēts, padara pogu neaktīvu.
+  function bindPicker(btn, name) {
+    if (isLocked(name)) {
+      btn.disabled = true;
+      btn.classList.add('locked');
+      btn.appendChild(span('lock', '🔒'));
+    } else {
+      btn.addEventListener('click', function () { openPicker(name); });
+    }
+  }
   function shownMoodsKey() {
     return config.kids.concat(config.parents).map(function (name) {
       var m = shownMood(name);
-      return m ? m.id : '';
+      return (m ? m.id : '') + (isLocked(name) ? 'L' : '');
     }).join('|');
   }
   var renderedMoodsKey = '';
@@ -677,7 +699,7 @@
           span('person-name', name),
           span('person-face', mood ? mood.face : '🙂'),
           span('person-label', mood ? mood.label : 'Kā es jūtos?'));
-        person.addEventListener('click', function () { openPicker(name); });
+        bindPicker(person, name);
         kidsEl.appendChild(person);
         return;
       }
@@ -717,7 +739,7 @@
       var moodBtn = document.createElement('button');
       moodBtn.className = 'mood-btn' + (mood ? ' chosen' : '');
       moodBtn.append(span('face', mood ? mood.face : '🙂'), span('', mood ? mood.label : 'Kā es jūtos?'));
-      moodBtn.addEventListener('click', function () { openPicker(name); });
+      bindPicker(moodBtn, name);
       col.appendChild(moodBtn);
 
       kidsEl.appendChild(col);
@@ -735,7 +757,7 @@
         btn.className = 'mood-btn' + (mood ? ' chosen' : '');
         btn.append(span('face', mood ? mood.face : '🙂'),
           span('', mood ? name + ' jūtas: ' + mood.label : 'Kā jūtas ' + name + '?'));
-        btn.addEventListener('click', function () { openPicker(name); });
+        bindPicker(btn, name);
         parentsRow.appendChild(btn);
       });
     }
@@ -766,6 +788,13 @@
         pickerDlg.close();
         showSplash(mood, name, function () {
           queueMood(day, name, mood.id);
+          // No šī brīža cilvēka poga 15 minūtes ir bloķēta.
+          var current = state.mood[name];
+          if (state.day === day && current && current.id === mood.id) {
+            current.saved = true;
+            saveState();
+            render();
+          }
         }, function () {
           // Atcelts: nekas netiek saglabāts, un ekrānā atgriežas iepriekšējais stāvoklis.
           if (state.day !== day) return;
